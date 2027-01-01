@@ -1,0 +1,1685 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>חור שחור</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- PeerJS for 2-Player Online Co-op -->
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+  <!-- Hebrew Google Font: Heebo -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;600;700;900&display=swap" rel="stylesheet" />
+
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #030308;
+      color: #f8fafc;
+      font-family: 'Heebo', system-ui, -apple-system, sans-serif;
+    }
+
+    #gameCanvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      cursor: crosshair;
+      touch-action: none;
+    }
+
+    /* Glassmorphism neon panels */
+    .glass-panel {
+      background: rgba(8, 12, 28, 0.82);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(103, 232, 249, 0.28);
+      box-shadow: 0 0 35px rgba(99, 102, 241, 0.22), inset 0 0 18px rgba(34, 211, 238, 0.08);
+    }
+
+    .neon-title {
+      text-shadow: 0 0 12px rgba(103, 232, 249, 0.85), 0 0 32px rgba(139, 92, 246, 0.75);
+    }
+
+    .btn-neon {
+      background: linear-gradient(135deg, rgba(6, 182, 212, 0.9), rgba(99, 102, 241, 0.9));
+      box-shadow: 0 0 18px rgba(34, 211, 238, 0.35);
+      transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
+    }
+    .btn-neon:hover:not(:disabled) {
+      transform: translateY(-1px) scale(1.02);
+      box-shadow: 0 0 26px rgba(34, 211, 238, 0.65);
+      filter: brightness(1.08);
+    }
+    .btn-neon:active:not(:disabled) {
+      transform: scale(0.97);
+    }
+
+    .btn-gold {
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.95), rgba(234, 88, 12, 0.9));
+      box-shadow: 0 0 18px rgba(245, 158, 11, 0.35);
+      transition: transform 0.14s ease, box-shadow 0.14s ease;
+    }
+    .btn-gold:hover:not(:disabled) {
+      transform: translateY(-1px) scale(1.02);
+      box-shadow: 0 0 26px rgba(251, 191, 36, 0.6);
+    }
+
+    .diff-card {
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      transition: all 0.18s ease;
+    }
+    .diff-card:hover {
+      border-color: rgba(103, 232, 249, 0.65);
+      background: rgba(30, 41, 59, 0.85);
+    }
+    .diff-card.active {
+      border-color: #22d3ee;
+      background: linear-gradient(135deg, rgba(8, 145, 178, 0.32), rgba(79, 70, 229, 0.32));
+      box-shadow: 0 0 16px rgba(34, 211, 238, 0.38);
+    }
+
+    /* Subtle custom scrollbar for small screens */
+    ::-webkit-scrollbar {
+      width: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.4);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(56, 189, 248, 0.45);
+      border-radius: 999px;
+    }
+  </style>
+</head>
+<body>
+  <!-- Full-Viewport Game Canvas -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- In-Game HUD (Visible only while playing) -->
+  <div id="hudOverlay" class="pointer-events-none fixed inset-0 z-10 hidden flex-col justify-between p-3 sm:p-5">
+    <!-- Top HUD Bar -->
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <!-- Right Side (RTL start): Black Hole Health & Stage -->
+      <div class="glass-panel pointer-events-auto min-w-[210px] sm:min-w-[280px] rounded-2xl px-4 py-2.5">
+        <div class="mb-1 flex items-center justify-between gap-3 text-xs sm:text-sm">
+          <span class="font-bold text-purple-200">
+            חור שחור · <span id="hudDiffLabel">קל</span> (שלב <span id="hudStageNum">1</span>)
+          </span>
+          <span class="font-mono font-bold text-amber-300" id="hudBossHpText">500 / 500</span>
+        </div>
+        <div class="h-3 w-full overflow-hidden rounded-full bg-slate-900/90 ring-1 ring-purple-400/40">
+          <div id="hudBossHpBar" class="h-full w-full rounded-full bg-gradient-to-l from-amber-300 via-purple-400 to-cyan-400 transition-all duration-100"></div>
+        </div>
+      </div>
+
+      <!-- Center: Players HP / Shield -->
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Player 1 Status -->
+        <div class="glass-panel rounded-2xl px-3.5 py-2 text-xs sm:text-sm">
+          <div class="flex items-center gap-2">
+            <span class="inline-block h-2.5 w-2.5 rounded-full bg-cyan-300 shadow-[0_0_8px_#67e8f9]"></span>
+            <span class="font-bold text-cyan-200">שחקן 1</span>
+            <span class="text-rose-300 font-bold" id="hudP1Hp">❤️ 3/3</span>
+            <span class="text-sky-300 font-bold hidden" id="hudP1ShieldWrap">🛡️ <span id="hudP1Shield">0</span></span>
+          </div>
+        </div>
+
+        <!-- Player 2 Status (Co-op) -->
+        <div id="hudP2Card" class="glass-panel hidden rounded-2xl px-3.5 py-2 text-xs sm:text-sm">
+          <div class="flex items-center gap-2">
+            <span class="inline-block h-2.5 w-2.5 rounded-full bg-emerald-300 shadow-[0_0_8px_#6ee7b7]"></span>
+            <span class="font-bold text-emerald-200">שחקן 2</span>
+            <span class="text-rose-300 font-bold" id="hudP2Hp">❤️ 3/3</span>
+            <span class="text-sky-300 font-bold hidden" id="hudP2ShieldWrap">🛡️ <span id="hudP2Shield">0</span></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Left Side (RTL end): Points, Audio Mute, Menu Button -->
+      <div class="pointer-events-auto flex items-center gap-2">
+        <div class="glass-panel rounded-2xl px-3.5 py-2 text-xs sm:text-sm font-bold text-amber-300">
+          ⭐ <span id="hudPoints">0</span>
+        </div>
+        <button id="muteBtnHud" class="glass-panel rounded-xl p-2.5 text-sm hover:border-cyan-300" title="השתק / הפעל צליל">🔊</button>
+        <button id="backToMenuHudBtn" class="glass-panel rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold text-slate-200 hover:border-cyan-300">
+          תפריט
+        </button>
+      </div>
+    </div>
+
+    <!-- Bottom Controls Hint -->
+    <div class="flex items-end justify-between">
+      <div class="glass-panel rounded-xl px-3 py-1.5 text-[11px] sm:text-xs text-slate-300/90">
+        תנועה: <span class="font-bold text-cyan-300">חצים / WASD</span> · כיוון וירי: <span class="font-bold text-cyan-300">עכבר + קליק שמאלי</span> או <span class="font-bold text-cyan-300">רווח</span>
+      </div>
+      <div id="hudRoomBadge" class="glass-panel hidden rounded-xl px-3 py-1.5 text-xs font-bold text-emerald-300">
+        חדר: <span id="hudRoomCode" class="font-mono tracking-wider"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Menu Overlay -->
+  <div id="menuOverlay" class="fixed inset-0 z-20 flex items-center justify-center overflow-y-auto p-3 sm:p-6">
+    <div class="glass-panel relative my-auto w-full max-w-2xl rounded-3xl p-5 sm:p-7">
+      <!-- Top Bar: Points & Sound Toggle -->
+      <div class="mb-4 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 rounded-full bg-amber-500/15 px-4 py-1.5 text-sm font-bold text-amber-300 ring-1 ring-amber-400/35">
+          <span>⭐ נקודות:</span>
+          <span id="menuPoints" class="font-mono text-base">0</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="openShopMenuBtn" class="btn-gold rounded-full px-4 py-1.5 text-sm font-bold text-slate-950">
+            🛒 חנות שדרוגים
+          </button>
+          <button id="muteBtnMenu" class="rounded-full bg-slate-800/80 p-2 text-base ring-1 ring-slate-600/60 hover:ring-cyan-400" title="שמע">
+            🔊
+          </button>
+        </div>
+      </div>
+
+      <!-- Title -->
+      <div class="mb-5 text-center">
+        <h1 class="neon-title text-4xl font-black tracking-tight text-white sm:text-5xl">חור שחור</h1>
+        <p class="mt-1.5 text-sm text-cyan-200/85 sm:text-base">התחמק מכוח המשיכה, נץ את החור השחור ושדרג את החללית שלך</p>
+      </div>
+
+      <!-- Mode Selector -->
+      <div class="mb-4">
+        <div class="mb-2 text-xs font-bold text-slate-300">מצב משחק:</div>
+        <div class="grid grid-cols-2 gap-3">
+          <button id="modeSingleBtn" class="diff-card active rounded-2xl py-2.5 px-3 text-center font-bold text-white">
+            🚀 שחקן יחיד
+          </button>
+          <button id="modeMultiBtn" class="diff-card rounded-2xl py-2.5 px-3 text-center font-bold text-white">
+            🌐 2 שחקנים ברשת
+          </button>
+        </div>
+      </div>
+
+      <!-- Difficulty Selector -->
+      <div class="mb-5">
+        <div class="mb-2 text-xs font-bold text-slate-300">בחר רמת קושי:</div>
+        <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <button data-diff="easy" class="diff-card active rounded-2xl p-2.5 text-center">
+            <div class="text-sm font-black text-emerald-300">קל</div>
+            <div class="mt-0.5 text-[11px] text-slate-300" id="diffInfoEasy">500 HP · שלב 1</div>
+          </button>
+          <button data-diff="medium" class="diff-card rounded-2xl p-2.5 text-center">
+            <div class="text-sm font-black text-sky-300">בינוני</div>
+            <div class="mt-0.5 text-[11px] text-slate-300" id="diffInfoMedium">1000 HP · שלב 1</div>
+          </button>
+          <button data-diff="hard" class="diff-card rounded-2xl p-2.5 text-center">
+            <div class="text-sm font-black text-amber-300">קשה</div>
+            <div class="mt-0.5 text-[11px] text-slate-300" id="diffInfoHard">2000 HP · שלב 1</div>
+          </button>
+          <button data-diff="pro" class="diff-card rounded-2xl p-2.5 text-center">
+            <div class="text-sm font-black text-rose-400">אין סיכוי / PRO</div>
+            <div class="mt-0.5 text-[11px] text-slate-300" id="diffInfoPro">5000 HP · שלב 1</div>
+          </button>
+        </div>
+      </div>
+
+      <!-- Single Player Start Button -->
+      <div id="singleControls">
+        <button id="startSingleBtn" class="btn-neon w-full rounded-2xl py-3.5 text-lg font-black text-white">
+          התחל משחק
+        </button>
+      </div>
+
+      <!-- Multiplayer PeerJS Panel -->
+      <div id="multiControls" class="hidden space-y-3 rounded-2xl bg-slate-900/75 p-4 ring-1 ring-cyan-500/30">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <!-- Host -->
+          <div class="flex flex-col gap-2 rounded-xl bg-slate-800/60 p-3 ring-1 ring-slate-700/80">
+            <div class="text-xs font-bold text-cyan-300">מארח (יוצר חדר)</div>
+            <button id="createRoomBtn" class="btn-neon rounded-xl py-2 text-sm font-bold text-white">
+              צור חדר
+            </button>
+            <div id="hostRoomInfo" class="hidden items-center justify-between gap-2 rounded-lg bg-slate-950/80 px-2.5 py-1.5 text-xs">
+              <span class="text-slate-300">קוד:</span>
+              <span id="hostRoomCodeDisplay" class="font-mono text-sm font-bold text-amber-300 tracking-wider"></span>
+              <button id="copyCodeBtn" class="rounded bg-cyan-500/20 px-2 py-0.5 text-[11px] font-bold text-cyan-200 hover:bg-cyan-500/40">
+                העתק
+              </button>
+            </div>
+          </div>
+
+          <!-- Guest -->
+          <div class="flex flex-col gap-2 rounded-xl bg-slate-800/60 p-3 ring-1 ring-slate-700/80">
+            <div class="text-xs font-bold text-emerald-300">אורח (הצטרף לחבר)</div>
+            <input id="joinCodeInput" type="text" placeholder="הדבק קוד (למשל BH-12345)" dir="ltr"
+              class="w-full rounded-xl bg-slate-950/90 px-3 py-2 text-center font-mono text-sm text-white placeholder-slate-500 outline-none ring-1 ring-slate-600 focus:ring-emerald-400" />
+            <button id="joinRoomBtn" class="rounded-xl bg-emerald-600 py-2 text-sm font-bold text-white transition hover:bg-emerald-500">
+              הצטרף לחדר
+            </button>
+          </div>
+        </div>
+
+        <!-- Connection Status -->
+        <div class="flex items-center justify-between gap-2 rounded-xl bg-slate-950/70 px-3 py-2 text-xs">
+          <div class="flex items-center gap-2">
+            <span id="netStatusDot" class="inline-block h-2.5 w-2.5 rounded-full bg-slate-500"></span>
+            <span id="netStatusText" class="font-semibold text-slate-300">לא מחובר עדיין</span>
+          </div>
+          <button id="startMultiBtn" class="hidden rounded-lg bg-cyan-500 px-3.5 py-1.5 text-xs font-black text-slate-950 hover:bg-cyan-400">
+            התחל משחק משותף!
+          </button>
+        </div>
+      </div>
+
+      <!-- Footer Tips -->
+      <div class="mt-4 text-center text-[11px] text-slate-400">
+        כל פגיעה בחור השחור מורידה <span class="font-bold text-amber-300">100 HP</span> · ניצחון מעניק <span class="font-bold text-amber-300">10%</span> מחיי החור השחור בנקודות
+      </div>
+    </div>
+  </div>
+
+  <!-- Upgrade Shop Overlay -->
+  <div id="shopOverlay" class="fixed inset-0 z-30 hidden items-center justify-center overflow-y-auto bg-black/55 p-3 sm:p-6">
+    <div class="glass-panel my-auto w-full max-w-xl rounded-3xl p-5 sm:p-6">
+      <div class="mb-4 flex items-center justify-between">
+        <h2 class="text-2xl font-black text-amber-300">🛒 חנות שדרוגים</h2>
+        <div class="flex items-center gap-3">
+          <span class="rounded-full bg-amber-500/15 px-3.5 py-1 text-sm font-bold text-amber-300 ring-1 ring-amber-400/35">
+            ⭐ <span id="shopPoints">0</span>
+          </span>
+          <button id="closeShopBtn" class="rounded-xl bg-slate-800 px-3 py-1.5 text-sm font-bold text-slate-200 hover:bg-slate-700">
+            סגור
+          </button>
+        </div>
+      </div>
+
+      <div id="shopItemsContainer" class="space-y-3"></div>
+    </div>
+  </div>
+
+  <!-- Victory Overlay -->
+  <div id="victoryOverlay" class="fixed inset-0 z-30 hidden items-center justify-center bg-black/55 p-4">
+    <div class="glass-panel w-full max-w-md rounded-3xl p-6 text-center">
+      <div class="mb-2 text-5xl">🏆</div>
+      <h2 class="neon-title text-3xl font-black text-emerald-300">כל הכבוד, ניצחת!</h2>
+      <p class="mt-2 text-sm text-slate-200">
+        הבסת את החור השחור ברמת <span id="vicDiffName" class="font-bold text-cyan-300"></span> (שלב <span id="vicStageNum"></span>)
+      </p>
+      <div class="my-4 rounded-2xl bg-amber-500/15 py-3 ring-1 ring-amber-400/35">
+        <div class="text-xs text-amber-200">נקודות שנצברו בניצחון הזה:</div>
+        <div class="text-3xl font-black text-amber-300">+<span id="vicPointsEarned">0</span> ⭐</div>
+      </div>
+      <div class="flex flex-col gap-2.5 sm:flex-row">
+        <button id="nextStageBtn" class="btn-neon flex-1 rounded-2xl py-3 text-base font-black text-white">
+          שלב הבא (+100 HP)
+        </button>
+        <button id="openShopVicBtn" class="btn-gold flex-1 rounded-2xl py-3 text-base font-black text-slate-950">
+          🛒 חנות שדרוגים
+        </button>
+      </div>
+      <button id="vicToMenuBtn" class="mt-3 w-full rounded-xl bg-slate-800/80 py-2 text-sm font-semibold text-slate-300 hover:bg-slate-700">
+        חזרה לתפריט הראשי
+      </button>
+    </div>
+  </div>
+
+  <!-- Game Over Overlay -->
+  <div id="gameOverOverlay" class="fixed inset-0 z-30 hidden items-center justify-center bg-black/60 p-4">
+    <div class="glass-panel w-full max-w-md rounded-3xl p-6 text-center">
+      <div class="mb-2 text-5xl">💥</div>
+      <h2 class="text-3xl font-black text-rose-400">המשחק נגמר</h2>
+      <p class="mt-2 text-sm text-slate-300">
+        החור השחור שאב את החללית שלך. שדרג את המגן או החיים ונסה שוב!
+      </p>
+      <div class="mt-5 flex flex-col gap-2.5 sm:flex-row">
+        <button id="retryBtn" class="btn-neon flex-1 rounded-2xl py-3 text-base font-black text-white">
+          נסה שוב
+        </button>
+        <button id="openShopOverBtn" class="btn-gold flex-1 rounded-2xl py-3 text-base font-black text-slate-950">
+          🛒 חנות שדרוגים
+        </button>
+      </div>
+      <button id="overToMenuBtn" class="mt-3 w-full rounded-xl bg-slate-800/80 py-2 text-sm font-semibold text-slate-300 hover:bg-slate-700">
+        חזרה לתפריט הראשי
+      </button>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="pointer-events-none fixed bottom-5 left-1/2 z-50 hidden -translate-x-1/2 rounded-full bg-slate-900/95 px-5 py-2 text-sm font-bold text-cyan-200 ring-1 ring-cyan-400/50 shadow-xl"></div>
+
+  <script>
+    /*************************************************************************
+     * 1. CONSTANTS, CONFIGURATION & PERSISTENT STATE
+     *************************************************************************/
+    const DIFFICULTIES = {
+      easy:   { name: 'קל',              baseHp: 500,  fireInterval: 1.55, projSpeed: 210, burst: 1, gravity: 42 },
+      medium: { name: 'בינוני',          baseHp: 1000, fireInterval: 1.25, projSpeed: 255, burst: 2, gravity: 55 },
+      hard:   { name: 'קשה',             baseHp: 2000, fireInterval: 0.95, projSpeed: 300, burst: 3, gravity: 68 },
+      pro:    { name: 'אין סיכוי / PRO', baseHp: 5000, fireInterval: 0.68, projSpeed: 355, burst: 4, gravity: 84 }
+    };
+
+    const UPGRADE_DEFS = [
+      {
+        id: 'fireRate',
+        title: 'מהירות היריות',
+        desc: 'מקצר את זמן ההמתנה בין ירייה לירייה',
+        icon: '⚡',
+        maxLevel: 5,
+        costs: [0, 50, 100, 180, 280]
+      },
+      {
+        id: 'maxHp',
+        title: 'כמות HP / חיים',
+        desc: 'מוסיף +1 לב חיים מקסימלי לחללית',
+        icon: '❤️',
+        maxLevel: 6,
+        costs: [0, 60, 120, 200, 320, 460]
+      },
+      {
+        id: 'multiShot',
+        title: 'ירי משולש / מפוצל',
+        desc: 'רמה 1: ירייה אחת · רמה 2: כפולה · רמה 3: משולשת',
+        icon: '🔱',
+        maxLevel: 3,
+        costs: [0, 120, 260]
+      },
+      {
+        id: 'shield',
+        title: 'מגן אנרגיה',
+        desc: 'בועת אנרגיה שסופגת פגיעות לפני שירדו חיים (+1 מגן לשלב)',
+        icon: '🛡️',
+        maxLevel: 4,
+        costs: [50, 110, 200, 320]
+      }
+    ];
+
+    const STORAGE_KEY = 'blackHoleGameSave_v1';
+
+    let saveData = loadSaveData();
+    let selectedDiff = 'easy';
+    let gameMode = 'single'; // 'single' | 'multi'
+    let gameState = 'menu';  // 'menu' | 'playing' | 'victory' | 'gameover'
+
+    function loadSaveData() {
+      const defaults = {
+        points: 0,
+        stages: { easy: 1, medium: 1, hard: 1, pro: 1 },
+        upgrades: { fireRate: 1, maxHp: 1, multiShot: 1, shield: 0 },
+        muted: false
+      };
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return defaults;
+        const parsed = JSON.parse(raw);
+        return {
+          points: typeof parsed.points === 'number' ? parsed.points : 0,
+          stages: Object.assign({}, defaults.stages, parsed.stages || {}),
+          upgrades: Object.assign({}, defaults.upgrades, parsed.upgrades || {}),
+          muted: !!parsed.muted
+        };
+      } catch (e) {
+        return defaults;
+      }
+    }
+
+    function persistSave() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(saveData));
+      } catch (e) {
+        // Ignore storage errors (e.g., private browsing)
+      }
+    }
+
+    function getStageMaxHp(diffKey) {
+      const diff = DIFFICULTIES[diffKey];
+      const stage = saveData.stages[diffKey] || 1;
+      return diff.baseHp + (stage - 1) * 100;
+    }
+
+    function getPlayerMaxHp() {
+      return 2 + (saveData.upgrades.maxHp || 1); // Starts at 3 HP
+    }
+
+    function getFireCooldown() {
+      const lvl = saveData.upgrades.fireRate || 1;
+      return Math.max(0.11, 0.34 - (lvl - 1) * 0.052);
+    }
+
+    /*************************************************************************
+     * 2. WEB AUDIO SYNTHESIZER (No external files)
+     *************************************************************************/
+    let audioCtx = null;
+    function ensureAudioCtx() {
+      if (saveData.muted) return null;
+      if (!audioCtx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) audioCtx = new AudioCtx();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    function playSound(type) {
+      const ctx = ensureAudioCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      if (type === 'shoot') {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(660, now);
+        osc.frequency.exponentialRampToValueAtTime(190, now + 0.09);
+        gain.gain.setValueAtTime(0.06, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.1);
+      } else if (type === 'hitBoss') {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(170, now);
+        osc.frequency.exponentialRampToValueAtTime(55, now + 0.11);
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.12);
+      } else if (type === 'shieldBreak') {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, now);
+        osc.frequency.exponentialRampToValueAtTime(220, now + 0.22);
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.24);
+      } else if (type === 'damage') {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(140, now);
+        osc.frequency.exponentialRampToValueAtTime(42, now + 0.25);
+        gain.gain.setValueAtTime(0.14, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.27);
+      } else if (type === 'victory') {
+        const notes = [523.25, 659.25, 783.99, 1046.5];
+        notes.forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, now + i * 0.11);
+          gain.gain.setValueAtTime(0.11, now + i * 0.11);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + 0.35);
+          osc.connect(gain).connect(ctx.destination);
+          osc.start(now + i * 0.11);
+          osc.stop(now + i * 0.11 + 0.36);
+        });
+      }
+    }
+
+    /*************************************************************************
+     * 3. CANVAS & VISUAL SETUP
+     *************************************************************************/
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    let width = window.innerWidth;
+    let height = window.innerHeight;
+    let centerX = width / 2;
+    let centerY = height / 2;
+    const BLACK_HOLE_RADIUS = 56;
+
+    let stars = [];
+    function initStars() {
+      stars = [];
+      const count = Math.min(200, Math.floor((width * height) / 7000));
+      for (let i = 0; i < count; i++) {
+        stars.push({
+          x: Math.random() * width,
+          y: Math.random() * height,
+          r: Math.random() * 1.5 + 0.3,
+          phase: Math.random() * Math.PI * 2,
+          speed: 0.8 + Math.random() * 2.2
+        });
+      }
+    }
+
+    function resizeCanvas() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      canvas.style.width = width + 'px';
+      canvas.style.height = height + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      centerX = width / 2;
+      centerY = height / 2;
+      initStars();
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    /*************************************************************************
+     * 4. GAME ENTITIES & SIMULATION STATE
+     *************************************************************************/
+    let boss = {
+      hp: 500,
+      maxHp: 500,
+      fireTimer: 1.0,
+      hitFlash: 0,
+      pulse: 0
+    };
+
+    let localPlayer = createPlayer(1);
+    let remotePlayer = createPlayer(2);
+    let remoteConnected = false;
+
+    function createPlayer(num) {
+      const maxHp = getPlayerMaxHp();
+      return {
+        num,
+        x: num === 1 ? centerX + 220 : centerX - 220,
+        y: num === 1 ? centerY + 120 : centerY - 120,
+        vx: 0,
+        vy: 0,
+        angle: -Math.PI / 2,
+        hp: maxHp,
+        maxHp: maxHp,
+        shield: saveData.upgrades.shield || 0,
+        invuln: 0,
+        fireCd: 0,
+        thrusting: false,
+        alive: true
+      };
+    }
+
+    let playerBullets = [];
+    let enemyProjectiles = [];
+    let particles = [];
+    let floatingTexts = [];
+    let screenShake = 0;
+
+    // Input Tracking
+    const keys = {};
+    const mouse = { x: centerX, y: centerY - 120, down: false };
+
+    window.addEventListener('keydown', (e) => {
+      keys[e.code] = true;
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+        if (gameState === 'playing') e.preventDefault();
+      }
+    });
+    window.addEventListener('keyup', (e) => {
+      keys[e.code] = false;
+    });
+    window.addEventListener('mousemove', (e) => {
+      mouse.x = e.clientX;
+      mouse.y = e.clientY;
+    });
+    window.addEventListener('mousedown', (e) => {
+      if (e.button === 0 && gameState === 'playing') {
+        mouse.down = true;
+        ensureAudioCtx();
+      }
+    });
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 0) mouse.down = false;
+    });
+
+    // Basic touch support for shooting/aiming on mobile
+    canvas.addEventListener('touchstart', (e) => {
+      if (gameState !== 'playing') return;
+      ensureAudioCtx();
+      const t = e.touches[0];
+      mouse.x = t.clientX;
+      mouse.y = t.clientY;
+      mouse.down = true;
+    }, { passive: true });
+    canvas.addEventListener('touchmove', (e) => {
+      if (gameState !== 'playing') return;
+      const t = e.touches[0];
+      mouse.x = t.clientX;
+      mouse.y = t.clientY;
+    }, { passive: true });
+    canvas.addEventListener('touchend', () => { mouse.down = false; });
+
+    /*************************************************************************
+     * 5. PEERJS MULTIPLAYER (ROOM CODE)
+     *************************************************************************/
+    let peer = null;
+    let conn = null;
+    let isHost = false;
+    let currentRoomCode = '';
+    let netSyncTimer = 0;
+
+    function generateRoomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code = 'BH-';
+      for (let i = 0; i < 5; i++) {
+        code += chars[Math.floor(Math.random() * chars.length)];
+      }
+      return code;
+    }
+
+    function setNetStatus(text, colorClass) {
+      const dot = document.getElementById('netStatusDot');
+      const label = document.getElementById('netStatusText');
+      dot.className = `inline-block h-2.5 w-2.5 rounded-full ${colorClass}`;
+      label.textContent = text;
+    }
+
+    function cleanupPeer() {
+      if (conn) {
+        try { conn.close(); } catch (e) {}
+        conn = null;
+      }
+      if (peer) {
+        try { peer.destroy(); } catch (e) {}
+        peer = null;
+      }
+      remoteConnected = false;
+      isHost = false;
+      currentRoomCode = '';
+      document.getElementById('startMultiBtn').classList.add('hidden');
+      document.getElementById('hostRoomInfo').classList.add('hidden');
+      document.getElementById('hudRoomBadge').classList.add('hidden');
+      document.getElementById('hudP2Card').classList.add('hidden');
+    }
+
+    function initHostRoom() {
+      cleanupPeer();
+      isHost = true;
+      currentRoomCode = generateRoomCode();
+      setNetStatus('יוצר חדר...', 'bg-amber-400 animate-pulse');
+
+      try {
+        peer = new Peer(currentRoomCode);
+      } catch (err) {
+        setNetStatus('שגיאת חיבור לשרת', 'bg-rose-500');
+        return;
+      }
+
+      peer.on('open', () => {
+        document.getElementById('hostRoomCodeDisplay').textContent = currentRoomCode;
+        document.getElementById('hostRoomInfo').classList.remove('hidden');
+        document.getElementById('hostRoomInfo').classList.add('flex');
+        setNetStatus('ממתין לשחקן שני...', 'bg-amber-400 animate-pulse');
+      });
+
+      peer.on('connection', (connection) => {
+        conn = connection;
+        setupConnectionListeners();
+      });
+
+      peer.on('error', () => {
+        setNetStatus('שגיאת חיבור', 'bg-rose-500');
+      });
+    }
+
+    function initGuestJoin(codeRaw) {
+      const code = codeRaw.trim().toUpperCase();
+      if (!code) {
+        showToast('אנא הזן קוד חדר תקין');
+        return;
+      }
+      cleanupPeer();
+      isHost = false;
+      currentRoomCode = code;
+      setNetStatus('מתחבר לחדר...', 'bg-amber-400 animate-pulse');
+
+      try {
+        peer = new Peer();
+      } catch (err) {
+        setNetStatus('שגיאת חיבור לשרת', 'bg-rose-500');
+        return;
+      }
+
+      peer.on('open', () => {
+        conn = peer.connect(code, { reliable: false });
+        setupConnectionListeners();
+      });
+
+      peer.on('error', () => {
+        setNetStatus('שגיאת חיבור - בדוק את הקוד', 'bg-rose-500');
+      });
+    }
+
+    function setupConnectionListeners() {
+      conn.on('open', () => {
+        remoteConnected = true;
+        setNetStatus('מחובר! שחקן שני הצטרף', 'bg-emerald-400 shadow-[0_0_8px_#34d399]');
+        if (isHost) {
+          document.getElementById('startMultiBtn').classList.remove('hidden');
+        }
+        showToast('החיבור הצליח! מוכנים למשחק');
+      });
+
+      conn.on('data', (data) => {
+        if (!data || !data.type) return;
+        if (isHost) {
+          // Host receives guest state & shooting
+          if (data.type === 'guestState') {
+            remotePlayer.x = data.nx * width;
+            remotePlayer.y = data.ny * height;
+            remotePlayer.angle = data.angle;
+            remotePlayer.hp = data.hp;
+            remotePlayer.maxHp = data.maxHp;
+            remotePlayer.shield = data.shield;
+            remotePlayer.thrusting = data.thrusting;
+            remotePlayer.alive = data.alive;
+          } else if (data.type === 'guestShoot') {
+            spawnBulletsFrom(data.x * width, data.y * height, data.angle, data.multiShot, 2, false);
+          }
+        } else {
+          // Guest receives host commands & authoritative boss state
+          if (data.type === 'startGame') {
+            selectedDiff = data.diff;
+            saveData.stages[selectedDiff] = data.stage;
+            startGame(true);
+          } else if (data.type === 'hostState') {
+            boss.hp = data.bossHp;
+            boss.maxHp = data.bossMaxHp;
+            boss.hitFlash = data.hitFlash || 0;
+            remotePlayer.x = data.hx * width;
+            remotePlayer.y = data.hy * height;
+            remotePlayer.angle = data.hAngle;
+            remotePlayer.hp = data.hHp;
+            remotePlayer.maxHp = data.hMaxHp;
+            remotePlayer.shield = data.hShield;
+            remotePlayer.thrusting = data.hThrust;
+            remotePlayer.alive = data.hAlive;
+            // Sync enemy projectiles from host
+            enemyProjectiles = data.projs.map(p => ({
+              x: p.nx * width,
+              y: p.ny * height,
+              vx: p.vx,
+              vy: p.vy,
+              r: p.r,
+              kind: p.kind,
+              rot: p.rot
+            }));
+          } else if (data.type === 'bossHit') {
+            spawnFloatingText(data.x * width, data.y * height, '-100', '#fde047');
+            spawnExplosion(data.x * width, data.y * height, '#a78bfa', 8);
+            playSound('hitBoss');
+          } else if (data.type === 'victory') {
+            triggerVictory();
+          } else if (data.type === 'gameover') {
+            triggerGameOver();
+          }
+        }
+      });
+
+      conn.on('close', () => {
+        remoteConnected = false;
+        setNetStatus('החיבור נותק', 'bg-rose-500');
+        document.getElementById('hudP2Card').classList.add('hidden');
+        showToast('השחקן השני התנתק מהחדר');
+      });
+    }
+
+    function sendNet(payload) {
+      if (conn && conn.open) {
+        try { conn.send(payload); } catch (e) {}
+      }
+    }
+
+    /*************************************************************************
+     * 6. GAMEPLAY LOGIC
+     *************************************************************************/
+    function startGame(fromHost = false) {
+      ensureAudioCtx();
+      const diff = DIFFICULTIES[selectedDiff];
+      boss.maxHp = getStageMaxHp(selectedDiff);
+      boss.hp = boss.maxHp;
+      boss.fireTimer = diff.fireInterval;
+      boss.hitFlash = 0;
+
+      playerBullets = [];
+      enemyProjectiles = [];
+      particles = [];
+      floatingTexts = [];
+      screenShake = 0;
+
+      const playerNum = (gameMode === 'multi' && !isHost) ? 2 : 1;
+      localPlayer = createPlayer(playerNum);
+      remotePlayer = createPlayer(playerNum === 1 ? 2 : 1);
+
+      gameState = 'playing';
+      hideAllOverlays();
+      document.getElementById('hudOverlay').classList.remove('hidden');
+      document.getElementById('hudOverlay').classList.add('flex');
+
+      if (gameMode === 'multi' && remoteConnected) {
+        document.getElementById('hudRoomBadge').classList.remove('hidden');
+        document.getElementById('hudRoomCode').textContent = currentRoomCode;
+        document.getElementById('hudP2Card').classList.remove('hidden');
+        if (isHost && !fromHost) {
+          sendNet({ type: 'startGame', diff: selectedDiff, stage: saveData.stages[selectedDiff] });
+        }
+      } else {
+        document.getElementById('hudRoomBadge').classList.add('hidden');
+        document.getElementById('hudP2Card').classList.add('hidden');
+      }
+
+      updateHudUI();
+    }
+
+    function spawnBulletsFrom(x, y, angle, multiShotLevel, ownerNum, emitSound = true) {
+      const speed = 740;
+      const color = ownerNum === 1 ? '#67e8f9' : '#6ee7b7';
+      const offsets = [];
+
+      if (multiShotLevel === 1) {
+        offsets.push({ perp: 0, ang: 0 });
+      } else if (multiShotLevel === 2) {
+        offsets.push({ perp: -8, ang: 0 }, { perp: 8, ang: 0 });
+      } else {
+        offsets.push({ perp: 0, ang: 0 }, { perp: -4, ang: -0.16 }, { perp: 4, ang: 0.16 });
+      }
+
+      offsets.forEach((off) => {
+        const a = angle + off.ang;
+        const px = x + Math.cos(angle) * 22 + Math.cos(angle + Math.PI / 2) * off.perp;
+        const py = y + Math.sin(angle) * 22 + Math.sin(angle + Math.PI / 2) * off.perp;
+        playerBullets.push({
+          x: px,
+          y: py,
+          vx: Math.cos(a) * speed,
+          vy: Math.sin(a) * speed,
+          owner: ownerNum,
+          color,
+          life: 1.8
+        });
+      });
+
+      if (emitSound) playSound('shoot');
+    }
+
+    function spawnEnemyWave() {
+      const diff = DIFFICULTIES[selectedDiff];
+      for (let i = 0; i < diff.burst; i++) {
+        // Choose a living target or random angle
+        let angle;
+        if (Math.random() < 0.65 && localPlayer.alive) {
+          const target = (remoteConnected && remotePlayer.alive && Math.random() < 0.5) ? remotePlayer : localPlayer;
+          angle = Math.atan2(target.y - centerY, target.x - centerX) + (Math.random() - 0.5) * 0.45;
+        } else {
+          angle = Math.random() * Math.PI * 2;
+        }
+        const isAsteroid = Math.random() < 0.48;
+        const spd = diff.projSpeed * (0.88 + Math.random() * 0.28);
+        enemyProjectiles.push({
+          x: centerX + Math.cos(angle) * (BLACK_HOLE_RADIUS + 8),
+          y: centerY + Math.sin(angle) * (BLACK_HOLE_RADIUS + 8),
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd,
+          r: isAsteroid ? 13 : 9,
+          kind: isAsteroid ? 'asteroid' : 'orb',
+          rot: Math.random() * Math.PI * 2
+        });
+      }
+    }
+
+    function spawnExplosion(x, y, color, count = 14) {
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const s = 60 + Math.random() * 180;
+        particles.push({
+          x, y,
+          vx: Math.cos(a) * s,
+          vy: Math.sin(a) * s,
+          life: 0.35 + Math.random() * 0.35,
+          maxLife: 0.7,
+          r: 2 + Math.random() * 3.5,
+          color
+        });
+      }
+    }
+
+    function spawnFloatingText(x, y, text, color) {
+      floatingTexts.push({ x, y, text, color, life: 0.85, maxLife: 0.85 });
+    }
+
+    function damageLocalPlayer() {
+      if (localPlayer.invuln > 0 || !localPlayer.alive) return;
+      if (localPlayer.shield > 0) {
+        localPlayer.shield -= 1;
+        localPlayer.invuln = 0.85;
+        playSound('shieldBreak');
+        spawnExplosion(localPlayer.x, localPlayer.y, '#38bdf8', 18);
+        spawnFloatingText(localPlayer.x, localPlayer.y - 24, 'המגן ספג!', '#7dd3fc');
+      } else {
+        localPlayer.hp -= 1;
+        localPlayer.invuln = 1.05;
+        screenShake = 10;
+        playSound('damage');
+        spawnExplosion(localPlayer.x, localPlayer.y, '#fb7185', 20);
+        spawnFloatingText(localPlayer.x, localPlayer.y - 24, '-1 ❤️', '#fda4af');
+        if (localPlayer.hp <= 0) {
+          localPlayer.hp = 0;
+          localPlayer.alive = false;
+        }
+      }
+      updateHudUI();
+    }
+
+    function triggerVictory() {
+      if (gameState !== 'playing') return;
+      gameState = 'victory';
+      playSound('victory');
+
+      const reward = Math.floor(boss.maxHp * 0.1);
+      saveData.points += reward;
+      persistSave();
+
+      document.getElementById('vicDiffName').textContent = DIFFICULTIES[selectedDiff].name;
+      document.getElementById('vicStageNum').textContent = saveData.stages[selectedDiff];
+      document.getElementById('vicPointsEarned').textContent = reward;
+
+      document.getElementById('hudOverlay').classList.add('hidden');
+      document.getElementById('victoryOverlay').classList.remove('hidden');
+      document.getElementById('victoryOverlay').classList.add('flex');
+      refreshMenuUI();
+    }
+
+    function triggerGameOver() {
+      if (gameState !== 'playing') return;
+      gameState = 'gameover';
+      document.getElementById('hudOverlay').classList.add('hidden');
+      document.getElementById('gameOverOverlay').classList.remove('hidden');
+      document.getElementById('gameOverOverlay').classList.add('flex');
+    }
+
+    function updateSimulation(dt) {
+      boss.pulse += dt;
+      if (boss.hitFlash > 0) boss.hitFlash = Math.max(0, boss.hitFlash - dt * 5);
+      if (screenShake > 0) screenShake = Math.max(0, screenShake - dt * 28);
+
+      if (gameState !== 'playing') return;
+
+      // 1. Update Local Player Movement
+      if (localPlayer.alive) {
+        let ax = 0, ay = 0;
+        if (keys['ArrowUp'] || keys['KeyW']) ay -= 1;
+        if (keys['ArrowDown'] || keys['KeyS']) ay += 1;
+        if (keys['ArrowLeft'] || keys['KeyA']) ax -= 1;
+        if (keys['ArrowRight'] || keys['KeyD']) ax += 1;
+
+        localPlayer.thrusting = (ax !== 0 || ay !== 0);
+        if (localPlayer.thrusting) {
+          const len = Math.hypot(ax, ay);
+          ax /= len; ay /= len;
+          const accel = 980;
+          localPlayer.vx += ax * accel * dt;
+          localPlayer.vy += ay * accel * dt;
+        }
+
+        // Gentle gravitational pull toward the centered black hole
+        const dx = centerX - localPlayer.x;
+        const dy = centerY - localPlayer.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const grav = DIFFICULTIES[selectedDiff].gravity * (1 + Math.max(0, 260 - dist) / 260);
+        localPlayer.vx += (dx / dist) * grav * dt;
+        localPlayer.vy += (dy / dist) * grav * dt;
+
+        // Damping & integrate
+        localPlayer.vx *= Math.pow(0.08, dt);
+        localPlayer.vy *= Math.pow(0.08, dt);
+        localPlayer.x += localPlayer.vx * dt;
+        localPlayer.y += localPlayer.vy * dt;
+
+        // Keep inside viewport bounds
+        const pad = 26;
+        localPlayer.x = Math.max(pad, Math.min(width - pad, localPlayer.x));
+        localPlayer.y = Math.max(pad, Math.min(height - pad, localPlayer.y));
+
+        // Aim toward mouse cursor
+        localPlayer.angle = Math.atan2(mouse.y - localPlayer.y, mouse.x - localPlayer.x);
+
+        // Check Event Horizon Collision
+        if (dist < BLACK_HOLE_RADIUS + 16) {
+          damageLocalPlayer();
+          // Push player safely outward
+          localPlayer.vx = -(dx / dist) * 420;
+          localPlayer.vy = -(dy / dist) * 420;
+          localPlayer.x = centerX - (dx / dist) * (BLACK_HOLE_RADIUS + 26);
+          localPlayer.y = centerY - (dy / dist) * (BLACK_HOLE_RADIUS + 26);
+        }
+
+        // Invulnerability timer
+        if (localPlayer.invuln > 0) localPlayer.invuln -= dt;
+
+        // Shooting
+        if (localPlayer.fireCd > 0) localPlayer.fireCd -= dt;
+        if ((mouse.down || keys['Space']) && localPlayer.fireCd <= 0) {
+          localPlayer.fireCd = getFireCooldown();
+          const mLvl = saveData.upgrades.multiShot || 1;
+          spawnBulletsFrom(localPlayer.x, localPlayer.y, localPlayer.angle, mLvl, localPlayer.num, true);
+          if (gameMode === 'multi' && !isHost && remoteConnected) {
+            sendNet({
+              type: 'guestShoot',
+              x: localPlayer.x / width,
+              y: localPlayer.y / height,
+              angle: localPlayer.angle,
+              multiShot: mLvl
+            });
+          }
+        }
+      }
+
+      // 2. Host spawns Black Hole projectiles
+      const isAuthoritative = (gameMode === 'single' || !remoteConnected || isHost);
+      if (isAuthoritative) {
+        boss.fireTimer -= dt;
+        if (boss.fireTimer <= 0) {
+          boss.fireTimer = DIFFICULTIES[selectedDiff].fireInterval;
+          spawnEnemyWave();
+        }
+      }
+
+      // 3. Update Player Bullets
+      for (let i = playerBullets.length - 1; i >= 0; i--) {
+        const b = playerBullets[i];
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        b.life -= dt;
+
+        const d = Math.hypot(b.x - centerX, b.y - centerY);
+        if (d < BLACK_HOLE_RADIUS + 6) {
+          playerBullets.splice(i, 1);
+          if (isAuthoritative) {
+            boss.hp = Math.max(0, boss.hp - 100);
+            boss.hitFlash = 1;
+            screenShake = Math.max(screenShake, 4.5);
+            spawnFloatingText(b.x, b.y, '-100', '#fde047');
+            spawnExplosion(b.x, b.y, '#c084fc', 8);
+            playSound('hitBoss');
+            updateHudUI();
+            if (gameMode === 'multi' && remoteConnected) {
+              sendNet({ type: 'bossHit', x: b.x / width, y: b.y / height });
+            }
+            if (boss.hp <= 0) {
+              if (gameMode === 'multi' && remoteConnected) sendNet({ type: 'victory' });
+              triggerVictory();
+              return;
+            }
+          }
+          continue;
+        }
+
+        if (b.life <= 0 || b.x < -40 || b.x > width + 40 || b.y < -40 || b.y > height + 40) {
+          playerBullets.splice(i, 1);
+        }
+      }
+
+      // 4. Update Enemy Projectiles
+      for (let i = enemyProjectiles.length - 1; i >= 0; i--) {
+        const p = enemyProjectiles[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.rot += dt * 2.5;
+
+        if (localPlayer.alive && Math.hypot(p.x - localPlayer.x, p.y - localPlayer.y) < p.r + 16) {
+          damageLocalPlayer();
+          enemyProjectiles.splice(i, 1);
+          continue;
+        }
+
+        if (p.x < -60 || p.x > width + 60 || p.y < -60 || p.y > height + 60) {
+          enemyProjectiles.splice(i, 1);
+        }
+      }
+
+      // 5. Update Particles & Floating Text
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        pt.life -= dt;
+        if (pt.life <= 0) particles.splice(i, 1);
+      }
+      for (let i = floatingTexts.length - 1; i >= 0; i--) {
+        const ft = floatingTexts[i];
+        ft.y -= 48 * dt;
+        ft.life -= dt;
+        if (ft.life <= 0) floatingTexts.splice(i, 1);
+      }
+
+      // 6. Check Lose Condition
+      const allDead = (gameMode === 'multi' && remoteConnected)
+        ? (!localPlayer.alive && !remotePlayer.alive)
+        : !localPlayer.alive;
+      if (allDead && isAuthoritative) {
+        if (gameMode === 'multi' && remoteConnected) sendNet({ type: 'gameover' });
+        triggerGameOver();
+        return;
+      }
+
+      // 7. Network State Broadcast (~20Hz)
+      if (gameMode === 'multi' && remoteConnected) {
+        netSyncTimer -= dt;
+        if (netSyncTimer <= 0) {
+          netSyncTimer = 0.05;
+          if (isHost) {
+            sendNet({
+              type: 'hostState',
+              bossHp: boss.hp,
+              bossMaxHp: boss.maxHp,
+              hitFlash: boss.hitFlash,
+              hx: localPlayer.x / width,
+              hy: localPlayer.y / height,
+              hAngle: localPlayer.angle,
+              hHp: localPlayer.hp,
+              hMaxHp: localPlayer.maxHp,
+              hShield: localPlayer.shield,
+              hThrust: localPlayer.thrusting,
+              hAlive: localPlayer.alive,
+              projs: enemyProjectiles.map(p => ({
+                nx: p.x / width, ny: p.y / height,
+                vx: p.vx, vy: p.vy, r: p.r, kind: p.kind, rot: p.rot
+              }))
+            });
+          } else {
+            sendNet({
+              type: 'guestState',
+              nx: localPlayer.x / width,
+              ny: localPlayer.y / height,
+              angle: localPlayer.angle,
+              hp: localPlayer.hp,
+              maxHp: localPlayer.maxHp,
+              shield: localPlayer.shield,
+              thrusting: localPlayer.thrusting,
+              alive: localPlayer.alive
+            });
+          }
+          updateHudUI();
+        }
+      }
+    }
+
+    /*************************************************************************
+     * 7. RENDERING (Inspired by user's image)
+     *************************************************************************/
+    function drawBlackHole(time) {
+      const pulse = 1 + Math.sin(boss.pulse * 2.2) * 0.035;
+
+      ctx.save();
+      ctx.translate(centerX, centerY);
+
+      // Wide tilted accretion disk (purple -> blue -> gold -> white)
+      ctx.save();
+      ctx.rotate(-0.22);
+      ctx.scale(1, 0.28);
+
+      const outerGlow = ctx.createRadialGradient(0, 0, BLACK_HOLE_RADIUS * 0.9, 0, 0, BLACK_HOLE_RADIUS * 3.9 * pulse);
+      outerGlow.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+      outerGlow.addColorStop(0.18, 'rgba(253, 224, 71, 0.9)');
+      outerGlow.addColorStop(0.38, 'rgba(139, 92, 246, 0.78)');
+      outerGlow.addColorStop(0.65, 'rgba(59, 130, 246, 0.42)');
+      outerGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = outerGlow;
+      ctx.beginPath();
+      ctx.arc(0, 0, BLACK_HOLE_RADIUS * 3.9 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Inner spinning ring streaks
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.5)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, BLACK_HOLE_RADIUS * 1.85, time * 0.8, time * 0.8 + Math.PI * 1.2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(167, 139, 250, 0.55)';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(0, 0, BLACK_HOLE_RADIUS * 2.45, -time * 0.6, -time * 0.6 + Math.PI * 1.4);
+      ctx.stroke();
+
+      ctx.restore();
+
+      // Pure black Event Horizon core
+      ctx.beginPath();
+      ctx.arc(0, 0, BLACK_HOLE_RADIUS, 0, Math.PI * 2);
+      ctx.fillStyle = boss.hitFlash > 0.2 ? '#2e1065' : '#020205';
+      ctx.fill();
+
+      // Crisp glowing white photon ring
+      ctx.beginPath();
+      ctx.arc(0, 0, BLACK_HOLE_RADIUS + 1.5, 0, Math.PI * 2);
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = boss.hitFlash > 0.1 ? '#fde047' : '#ffffff';
+      ctx.shadowColor = boss.hitFlash > 0.1 ? '#facc15' : '#e0e7ff';
+      ctx.shadowBlur = 18;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      ctx.restore();
+    }
+
+    function drawSpaceship(p) {
+      if (!p.alive) return;
+      if (p.invuln > 0 && Math.floor(p.invuln * 16) % 2 === 0) return;
+
+      const isP1 = p.num === 1;
+      const glowColor = isP1 ? '#22d3ee' : '#34d399';
+      const hullLight = isP1 ? '#e0f2fe' : '#d1fae5';
+      const hullMid   = isP1 ? '#67e8f9' : '#6ee7b7';
+      const hullDark  = isP1 ? '#0e7490' : '#047857';
+
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.angle);
+
+      // Twin rear glowing cyan/emerald thruster flames
+      const flameLen = (p.thrusting ? 22 : 11) + Math.random() * 8;
+      [-7, 7].forEach((offsetY) => {
+        const grad = ctx.createLinearGradient(-14, offsetY, -14 - flameLen, offsetY);
+        grad.addColorStop(0, '#ffffff');
+        grad.addColorStop(0.4, glowColor);
+        grad.addColorStop(1, 'rgba(34, 211, 238, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(-14, offsetY - 3.5);
+        ctx.lineTo(-14 - flameLen, offsetY);
+        ctx.lineTo(-14, offsetY + 3.5);
+        ctx.closePath();
+        ctx.fill();
+      });
+
+      // Delta-wing sleek futuristic fighter body (matching reference image)
+      ctx.shadowColor = glowColor;
+      ctx.shadowBlur = 14;
+
+      // Outer delta wings
+      ctx.fillStyle = hullMid;
+      ctx.beginPath();
+      ctx.moveTo(22, 0);
+      ctx.lineTo(-14, -18);
+      ctx.lineTo(-9, -6);
+      ctx.lineTo(-16, 0);
+      ctx.lineTo(-9, 6);
+      ctx.lineTo(-14, 18);
+      ctx.closePath();
+      ctx.fill();
+
+      // Inner bright silver/white fuselage
+      ctx.fillStyle = hullLight;
+      ctx.beginPath();
+      ctx.moveTo(22, 0);
+      ctx.lineTo(-6, -8);
+      ctx.lineTo(-13, 0);
+      ctx.lineTo(-6, 8);
+      ctx.closePath();
+      ctx.fill();
+
+      // Cockpit canopy
+      ctx.fillStyle = hullDark;
+      ctx.beginPath();
+      ctx.ellipse(2, 0, 7, 3.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.shadowBlur = 0;
+
+      // Active Energy Shield bubble
+      if (p.shield > 0) {
+        ctx.beginPath();
+        ctx.arc(0, 0, 28, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+        ctx.lineWidth = 2.5;
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+
+    function drawFrame(nowMs) {
+      const time = nowMs * 0.001;
+      ctx.save();
+
+      if (screenShake > 0.2) {
+        ctx.translate((Math.random() - 0.5) * screenShake, (Math.random() - 0.5) * screenShake);
+      }
+
+      // Deep black space background
+      ctx.fillStyle = '#030308';
+      ctx.fillRect(0, 0, width, height);
+
+      // Subtle twinkling stars
+      for (const s of stars) {
+        const alpha = 0.35 + 0.65 * Math.abs(Math.sin(time * s.speed + s.phase));
+        ctx.fillStyle = `rgba(226, 232, 240, ${alpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Centered Black Hole
+      drawBlackHole(time);
+
+      if (gameState === 'playing' || gameState === 'victory' || gameState === 'gameover') {
+        // Enemy projectiles / asteroids
+        for (const p of enemyProjectiles) {
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          if (p.kind === 'asteroid') {
+            ctx.shadowColor = '#fb923c';
+            ctx.shadowBlur = 12;
+            ctx.fillStyle = '#fde68a';
+            ctx.beginPath();
+            ctx.moveTo(p.r, 0);
+            ctx.lineTo(p.r * 0.4, -p.r * 0.9);
+            ctx.lineTo(-p.r * 0.8, -p.r * 0.6);
+            ctx.lineTo(-p.r, p.r * 0.4);
+            ctx.lineTo(-p.r * 0.2, p.r * 0.95);
+            ctx.lineTo(p.r * 0.7, p.r * 0.6);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = '#f97316';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          } else {
+            const g = ctx.createRadialGradient(0, 0, 1, 0, 0, p.r * 1.4);
+            g.addColorStop(0, '#ffffff');
+            g.addColorStop(0.5, '#fbbf24');
+            g.addColorStop(1, 'rgba(139, 92, 246, 0)');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(0, 0, p.r * 1.4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        // Player laser bullets
+        for (const b of playerBullets) {
+          ctx.save();
+          ctx.strokeStyle = b.color;
+          ctx.shadowColor = b.color;
+          ctx.shadowBlur = 10;
+          ctx.lineWidth = 3.5;
+          ctx.lineCap = 'round';
+          const ang = Math.atan2(b.vy, b.vx);
+          ctx.beginPath();
+          ctx.moveTo(b.x, b.y);
+          ctx.lineTo(b.x - Math.cos(ang) * 14, b.y - Math.sin(ang) * 14);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Spaceships
+        if (gameMode === 'multi' && remoteConnected) {
+          drawSpaceship(remotePlayer);
+        }
+        drawSpaceship(localPlayer);
+
+        // Explosion particles
+        for (const pt of particles) {
+          const a = Math.max(0, pt.life / pt.maxLife);
+          ctx.globalAlpha = a;
+          ctx.fillStyle = pt.color;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, pt.r * a, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        // Floating "-100" damage numbers
+        for (const ft of floatingTexts) {
+          const a = Math.max(0, ft.life / ft.maxLife);
+          ctx.save();
+          ctx.globalAlpha = a;
+          ctx.font = '900 20px Heebo, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = ft.color;
+          ctx.shadowColor = '#000';
+          ctx.shadowBlur = 6;
+          ctx.fillText(ft.text, ft.x, ft.y);
+          ctx.restore();
+        }
+      }
+
+      ctx.restore();
+    }
+
+    let lastTime = performance.now();
+    function gameLoop(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      updateSimulation(dt);
+      drawFrame(now);
+      requestAnimationFrame(gameLoop);
+    }
+
+    /*************************************************************************
+     * 8. UI WIRING & HELPERS
+     *************************************************************************/
+    function hideAllOverlays() {
+      ['menuOverlay', 'shopOverlay', 'victoryOverlay', 'gameOverOverlay', 'hudOverlay'].forEach((id) => {
+        const el = document.getElementById(id);
+        el.classList.add('hidden');
+        el.classList.remove('flex');
+      });
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.add('hidden'), 2600);
+    }
+
+    function updateHudUI() {
+      document.getElementById('hudDiffLabel').textContent = DIFFICULTIES[selectedDiff].name;
+      document.getElementById('hudStageNum').textContent = saveData.stages[selectedDiff];
+      document.getElementById('hudBossHpText').textContent = `${boss.hp} / ${boss.maxHp}`;
+      const pct = boss.maxHp > 0 ? Math.max(0, (boss.hp / boss.maxHp) * 100) : 0;
+      document.getElementById('hudBossHpBar').style.width = pct + '%';
+      document.getElementById('hudPoints').textContent = saveData.points;
+
+      const p1 = (localPlayer.num === 1) ? localPlayer : remotePlayer;
+      const p2 = (localPlayer.num === 2) ? localPlayer : remotePlayer;
+
+      document.getElementById('hudP1Hp').textContent = `❤️ ${p1.hp}/${p1.maxHp}`;
+      const p1ShWrap = document.getElementById('hudP1ShieldWrap');
+      if (p1.shield > 0) {
+        p1ShWrap.classList.remove('hidden');
+        document.getElementById('hudP1Shield').textContent = p1.shield;
+      } else {
+        p1ShWrap.classList.add('hidden');
+      }
+
+      document.getElementById('hudP2Hp').textContent = `❤️ ${p2.hp}/${p2.maxHp}`;
+      const p2ShWrap = document.getElementById('hudP2ShieldWrap');
+      if (p2.shield > 0) {
+        p2ShWrap.classList.remove('hidden');
+        document.getElementById('hudP2Shield').textContent = p2.shield;
+      } else {
+        p2ShWrap.classList.add('hidden');
+      }
+    }
+
+    function refreshMenuUI() {
+      document.getElementById('menuPoints').textContent = saveData.points;
+      document.getElementById('shopPoints').textContent = saveData.points;
+      document.getElementById('diffInfoEasy').textContent = `${getStageMaxHp('easy')} HP · שלב ${saveData.stages.easy}`;
+      document.getElementById('diffInfoMedium').textContent = `${getStageMaxHp('medium')} HP · שלב ${saveData.stages.medium}`;
+      document.getElementById('diffInfoHard').textContent = `${getStageMaxHp('hard')} HP · שלב ${saveData.stages.hard}`;
+      document.getElementById('diffInfoPro').textContent = `${getStageMaxHp('pro')} HP · שלב ${saveData.stages.pro}`;
+      const icon = saveData.muted ? '🔇' : '🔊';
+      document.getElementById('muteBtnMenu').textContent = icon;
+      document.getElementById('muteBtnHud').textContent = icon;
+    }
+
+    function renderShop() {
+      document.getElementById('shopPoints').textContent = saveData.points;
+      const container = document.getElementById('shopItemsContainer');
+      container.innerHTML = '';
+
+      UPGRADE_DEFS.forEach((item) => {
+        const currentLvl = saveData.upgrades[item.id] || 0;
+        const isMax = currentLvl >= item.maxLevel;
+        const cost = isMax ? 0 : item.costs[currentLvl];
+        const canAfford = saveData.points >= cost;
+
+        const row = document.createElement('div');
+        row.className = 'flex items-center justify-between gap-3 rounded-2xl bg-slate-900/80 p-3.5 ring-1 ring-slate-700/70';
+        row.innerHTML = `
+          <div class="flex items-center gap-3">
+            <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-800 text-2xl">${item.icon}</div>
+            <div>
+              <div class="font-bold text-white">${item.title} <span class="text-xs text-cyan-300">(רמה ${currentLvl}/${item.maxLevel})</span></div>
+              <div class="text-xs text-slate-400">${item.desc}</div>
+            </div>
+          </div>
+          <button
+            data-upgrade="${item.id}"
+            ${isMax || !canAfford ? 'disabled' : ''}
+            class="shrink-0 rounded-xl px-4 py-2 text-xs font-black transition ${
+              isMax
+                ? 'bg-emerald-900/40 text-emerald-300 cursor-default'
+                : canAfford
+                  ? 'btn-gold text-slate-950 cursor-pointer'
+                  : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+            }">
+            ${isMax ? 'מקסימום ✓' : `קנה (${cost} ⭐)`}
+          </button>
+        `;
+        container.appendChild(row);
+      });
+
+      container.querySelectorAll('button[data-upgrade]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.getAttribute('data-upgrade');
+          const def = UPGRADE_DEFS.find(u => u.id === id);
+          const lvl = saveData.upgrades[id] || 0;
+          if (lvl >= def.maxLevel) return;
+          const cost = def.costs[lvl];
+          if (saveData.points < cost) return;
+          saveData.points -= cost;
+          saveData.upgrades[id] = lvl + 1;
+          persistSave();
+          playSound('victory');
+          showToast(`שודרג בהצלחה: ${def.title}!`);
+          renderShop();
+          refreshMenuUI();
+        });
+      });
+    }
+
+    // Event Listeners
+    document.querySelectorAll('button[data-diff]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedDiff = btn.getAttribute('data-diff');
+        document.querySelectorAll('button[data-diff]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+      });
+    });
+
+    document.getElementById('modeSingleBtn').addEventListener('click', () => {
+      gameMode = 'single';
+      document.getElementById('modeSingleBtn').classList.add('active');
+      document.getElementById('modeMultiBtn').classList.remove('active');
+      document.getElementById('singleControls').classList.remove('hidden');
+      document.getElementById('multiControls').classList.add('hidden');
+    });
+
+    document.getElementById('modeMultiBtn').addEventListener('click', () => {
+      gameMode = 'multi';
+      document.getElementById('modeMultiBtn').classList.add('active');
+      document.getElementById('modeSingleBtn').classList.remove('active');
+      document.getElementById('singleControls').classList.add('hidden');
+      document.getElementById('multiControls').classList.remove('hidden');
+    });
+
+    document.getElementById('startSingleBtn').addEventListener('click', () => startGame(false));
+    document.getElementById('startMultiBtn').addEventListener('click', () => startGame(false));
+
+    document.getElementById('createRoomBtn').addEventListener('click', initHostRoom);
+    document.getElementById('joinRoomBtn').addEventListener('click', () => {
+      initGuestJoin(document.getElementById('joinCodeInput').value);
+    });
+    document.getElementById('copyCodeBtn').addEventListener('click', () => {
+      const code = document.getElementById('hostRoomCodeDisplay').textContent;
+      const ta = document.createElement('textarea');
+      ta.value = code;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast('קוד החדר הועתק ללוח!');
+    });
+
+    function openShop() {
+      renderShop();
+      document.getElementById('shopOverlay').classList.remove('hidden');
+      document.getElementById('shopOverlay').classList.add('flex');
+    }
+    document.getElementById('openShopMenuBtn').addEventListener('click', openShop);
+    document.getElementById('openShopVicBtn').addEventListener('click', openShop);
+    document.getElementById('openShopOverBtn').addEventListener('click', openShop);
+    document.getElementById('closeShopBtn').addEventListener('click', () => {
+      document.getElementById('shopOverlay').classList.add('hidden');
+      document.getElementById('shopOverlay').classList.remove('flex');
+    });
+
+    document.getElementById('nextStageBtn').addEventListener('click', () => {
+      saveData.stages[selectedDiff] = (saveData.stages[selectedDiff] || 1) + 1;
+      persistSave();
+      refreshMenuUI();
+      startGame(false);
+    });
+
+    document.getElementById('retryBtn').addEventListener('click', () => startGame(false));
+
+    function goToMenu() {
+      gameState = 'menu';
+      hideAllOverlays();
+      refreshMenuUI();
+      document.getElementById('menuOverlay').classList.remove('hidden');
+      document.getElementById('menuOverlay').classList.add('flex');
+    }
+    document.getElementById('backToMenuHudBtn').addEventListener('click', goToMenu);
+    document.getElementById('vicToMenuBtn').addEventListener('click', goToMenu);
+    document.getElementById('overToMenuBtn').addEventListener('click', goToMenu);
+
+    function toggleMute() {
+      saveData.muted = !saveData.muted;
+      persistSave();
+      refreshMenuUI();
+    }
+    document.getElementById('muteBtnMenu').addEventListener('click', toggleMute);
+    document.getElementById('muteBtnHud').addEventListener('click', toggleMute);
+
+    // Initialize UI & Start Animation Loop
+    window.onload = () => {
+      refreshMenuUI();
+      requestAnimationFrame(gameLoop);
+    };
+  </script>
+</body>
+</html>
